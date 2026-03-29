@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Professional Fee Management System</title>
+    <style>
+        /* CSS Styling */
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f0f2f5; padding: 20px; text-align: center; }
+        .container { background: white; padding: 25px; border-radius: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.2); max-width: 500px; margin: auto; }
+        h2 { color: #2c3e50; margin-bottom: 20px; }
+        input, select, button { width: 95%; padding: 12px; margin: 8px 0; border: 1px solid #ddd; border-radius: 8px; box-sizing: border-box; }
+        button { background: #2c3e50; color: white; cursor: pointer; font-weight: bold; font-size: 16px; border: none; transition: 0.3s; }
+        button:hover { background: #34495e; transform: translateY(-2px); }
+        .print-btn { background: #3498db; margin-top: 10px; }
+        #totalBox { background: #27ae60; color: white; padding: 15px; border-radius: 10px; margin: 15px 0; font-size: 20px; font-weight: bold; }
+        hr { border: 0; height: 1px; background: #eee; margin: 20px 0; }
+        .list-item { background: #ffffff; margin: 12px 0; padding: 15px; border-radius: 10px; display: flex; justify-content: space-between; align-items: center; text-align: left; border-left: 5px solid #2c3e50; box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+        .del-btn { background: #e74c3c; width: auto; padding: 8px 12px; font-size: 12px; border-radius: 5px; }
+        .invoice-info span { color: #27ae60; font-weight: bold; }
+        .date-text { font-size: 11px; color: #999; display: block; margin-top: 5px; }
+        .hidden { display: none !important; }
+
+        @media print {
+            input, select, .del-btn, .print-btn, button, hr, #searchBox, #authContainer, .no-print { display: none !important; }
+            .container { box-shadow: none; max-width: 100%; }
+            .list-item { border: 1px solid #ddd; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="authContainer" class="container">
+        <h2 id="authTitle">School Login</h2>
+        <input type="email" id="email" placeholder="School Email">
+        <input type="password" id="password" placeholder="Password">
+        <button id="authBtn">Login</button>
+        <p id="toggleAuth" style="cursor:pointer; color: #3498db; font-size: 14px; margin-top: 10px;">
+            Naya Account Banayein (Signup)
+        </p>
+    </div>
+
+    <div id="mainApp" class="container hidden">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+            <h2 style="font-size: 18px;">Fees System</h2>
+            <button id="logoutBtn" style="width: auto; padding: 5px 10px; background: #e74c3c; font-size: 12px;">Logout</button>
+        </div>
+
+        <div class="no-print">
+            <input type="text" id="studentName" placeholder="Student Name">
+            <input type="number" id="feeAmount" placeholder="Amount (Rs.)">
+            <select id="feeMonth">
+                <option value="January">January</option><option value="February">February</option>
+                <option value="March">March</option><option value="April">April</option>
+                <option value="May">May</option><option value="June">June</option>
+                <option value="July">July</option><option value="August">August</option>
+                <option value="September">September</option><option value="October">October</option>
+                <option value="November">November</option><option value="December">December</option>
+            </select>
+            <button id="saveBtn">Save Invoice</button>
+        </div>
+
+        <hr>
+        <div id="totalBox">Total: Rs. <span id="totalAmountDisplay">0</span></div>
+        <button class="print-btn" onclick="window.print()">Print / Save PDF</button>
+        <input type="text" id="searchBox" placeholder="Search Name or Month..." style="margin-top: 20px;">
+        <div id="dataList"></div>
+    </div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+    import { getDatabase, ref, push, set, onValue, remove, off } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
+
+    const firebaseConfig = {
+        apiKey: "AIzaSyCvrVJ2eLy_IkPSp0s4pAwfSNuwg6-KiHQ",
+        authDomain: "fee-system205.firebaseapp.com",
+        projectId: "fee-system205",
+        databaseURL: "https://fee-system205-default-rtdb.firebaseio.com",
+        storageBucket: "fee-system205.firebasestorage.app",
+        messagingSenderId: "11082335633",
+        appId: "1:11082335633:web:d72a33f9f66564a1f68630"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getDatabase(app);
+
+    let currentUser = null;
+    let isLoginMode = true;
+
+    // --- Authentication ---
+    const toggleAuth = document.getElementById('toggleAuth');
+    const authBtn = document.getElementById('authBtn');
+
+    toggleAuth.onclick = () => {
+        isLoginMode = !isLoginMode;
+        document.getElementById('authTitle').innerText = isLoginMode ? "School Login" : "School Signup";
+        authBtn.innerText = isLoginMode ? "Login" : "Create Account";
+        toggleAuth.innerText = isLoginMode ? "Naya Account Banayein (Signup)" : "Login karein";
+    };
+
+    authBtn.onclick = () => {
+        const email = document.getElementById('email').value;
+        const pass = document.getElementById('password').value;
+        if(!email || !pass) return alert("Fields bharein!");
+        
+        if(isLoginMode) {
+            signInWithEmailAndPassword(auth, email, pass).catch(err => alert(err.message));
+        } else {
+            createUserWithEmailAndPassword(auth, email, pass).catch(err => alert(err.message));
+        }
+    };
+
+    document.getElementById('logoutBtn').onclick = () => {
+        if(confirm("Logout?")) {
+            // Logout se pehle listener band karein aur data clear karein
+            if(currentUser) off(ref(db, 'invoices/' + currentUser.uid));
+            signOut(auth);
+        }
+    };
+
+    onAuthStateChanged(auth, (user) => {
+        if (user) {
+            currentUser = user;
+            document.getElementById('authContainer').classList.add('hidden');
+            document.getElementById('mainApp').classList.remove('hidden');
+            loadData();
+        } else {
+            currentUser = null;
+            // UI Clear karein
+            document.getElementById('dataList').innerHTML = "";
+            document.getElementById('totalAmountDisplay').innerText = "0";
+            document.getElementById('email').value = "";
+            document.getElementById('password').value = "";
+            document.getElementById('authContainer').classList.remove('hidden');
+            document.getElementById('mainApp').classList.add('hidden');
+        }
+    });
+
+    // --- Database ---
+    document.getElementById('saveBtn').onclick = () => {
+        const name = document.getElementById('studentName').value;
+        const amount = document.getElementById('feeAmount').value;
+        const month = document.getElementById('feeMonth').value;
+
+        if (!name || !amount) return alert("Details bharein!");
+
+        const newRef = push(ref(db, 'invoices/' + currentUser.uid));
+        set(newRef, {
+            name: name,
+            amount: parseFloat(amount),
+            month: month,
+            date: new Date().toLocaleString()
+        }).then(() => {
+            document.getElementById('studentName').value = "";
+            document.getElementById('feeAmount').value = "";
+        });
+    };
+
+    function loadData() {
+        onValue(ref(db, 'invoices/' + currentUser.uid), (snapshot) => {
+            const container = document.getElementById('dataList');
+            const totalDisplay = document.getElementById('totalAmountDisplay');
+            container.innerHTML = "";
+            let grandTotal = 0;
+
+            if (snapshot.exists()) {
+                const data = snapshot.val();
+                Object.keys(data).reverse().forEach((key) => {
+                    const item = data[key];
+                    grandTotal += item.amount;
+                    container.innerHTML += `
+                        <div class="list-item">
+                            <div class="invoice-info">
+                                <strong>${item.name}</strong> <br>
+                                ${item.month} | <span>Rs. ${item.amount}</span>
+                                <small class="date-text">${item.date}</small>
+                            </div>
+                            <button class="del-btn" onclick="deleteEntry('${key}')">Delete</button>
+                        </div>`;
+                });
+            }
+            totalDisplay.innerText = grandTotal;
+        });
+    }
+
+    window.deleteEntry = (id) => {
+        if(confirm("Delete record?")) remove(ref(db, 'invoices/' + currentUser.uid + '/' + id));
+    };
+
+    // Search
+    document.getElementById('searchBox').onkeyup = () => {
+        let filter = document.getElementById('searchBox').value.toLowerCase();
+        let items = document.getElementsByClassName('list-item');
+        let filteredTotal = 0;
+        for (let item of items) {
+            let text = item.innerText.toLowerCase();
+            if (text.includes(filter)) {
+                item.classList.remove('hidden');
+                filteredTotal += parseFloat(item.querySelector('span').innerText.replace('Rs. ', ''));
+            } else {
+                item.classList.add('hidden');
+            }
+        }
+        document.getElementById('totalAmountDisplay').innerText = filteredTotal;
+    };
+</script>
+</body>
+</html>
